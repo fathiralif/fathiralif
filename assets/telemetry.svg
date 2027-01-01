@@ -6,7 +6,7 @@
     // GITHUB TELEMETRY
   </text>
   <text x="812" y="34" text-anchor="end" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">
-    Updated 2026-12-31 UTC
+    Updated 2027-01-01 UTC
   </text>
   <line x1="28" y1="48" x2="812" y2="48" stroke="#1e293b" stroke-width="1"/>
 
@@ -30,8 +30,8 @@
   <!-- Top Languages Card -->
   <rect x="388" y="68" width="424" height="126" rx="6" fill="#0f181c" stroke="#1a2f2a" stroke-width="1"/>
   <text x="406" y="88" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" letter-spacing="1.2">TOP LANGUAGES</text>
-  <circle cx="410" cy="110" r="3.5" fill="#DA5B0B"/><text x="422" y="114" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Jupyter Note…</text><rect x="538" y="106" width="202" height="7" rx="3.5" fill="#162228"/><rect x="538" y="106" width="196" height="7" rx="3.5" fill="#DA5B0B"/><text x="794" y="114" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">96.9%</text>
-  <circle cx="410" cy="131" r="3.5" fill="#4F5D95"/><text x="422" y="135" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">PHP</text><rect x="538" y="127" width="202" height="7" rx="3.5" fill="#162228"/><rect x="538" y="127" width="5" height="7" rx="3.5" fill="#4F5D95"/><text x="794" y="135" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">2.5%</text>
-  <circle cx="410" cy="152" r="3.5" fill="#3572A5"/><text x="422" y="156" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Python</text><rect x="538" y="148" width="202" height="7" rx="3.5" fill="#162228"/><rect x="538" y="148" width="4" height="7" rx="3.5" fill="#3572A5"/><text x="794" y="156" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">0.5%</text>
+  <circle cx="410" cy="110" r="3.5" fill="#DA5B0B"/><text x="422" y="114" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Jupyter Note…</text><rect x="538" y="106" width="202" height="7" rx="3.5" fill="#162228"/><rect x="538" y="106" width="195" height="7" rx="3.5" fill="#DA5B0B"/><text x="794" y="114" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">96.4%</text>
+  <circle cx="410" cy="131" r="3.5" fill="#4F5D95"/><text x="422" y="135" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">PHP</text><rect x="538" y="127" width="202" height="7" rx="3.5" fill="#162228"/><rect x="538" y="127" width="5" height="7" rx="3.5" fill="#4F5D95"/><text x="794" y="135" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">2.4%</text>
+  <circle cx="410" cy="152" r="3.5" fill="#3572A5"/><text x="422" y="156" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Python</text><rect x="538" y="148" width="202" height="7" rx="3.5" fill="#162228"/><rect x="538" y="148" width="4" height="7" rx="3.5" fill="#3572A5"/><text x="794" y="156" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">1.0%</text>
   <circle cx="410" cy="173" r="3.5" fill="#663399"/><text x="422" y="177" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">CSS</text><rect x="538" y="169" width="202" height="7" rx="3.5" fill="#162228"/><rect x="538" y="169" width="4" height="7" rx="3.5" fill="#663399"/><text x="794" y="177" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">0.2%</text>
 </svg>
