@@ -1,7 +1,9 @@
+import base64
 import html
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -9,12 +11,22 @@ USERNAME = os.environ.get("GH_USERNAME", "fathiralif")
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
 OUTPUT_PATH = "assets/telemetry.svg"
 
-# Repo yang tidak ingin dimunculkan di panel RECENT REPOSITORIES
+# Repo yang tidak dihitung ke statistik proyek/bahasa (huruf kecil)
 EXCLUDE_REPOS = {
     USERNAME.lower(),
-    # Tambahkan nama repo lain (huruf kecil) di sini jika perlu, contoh:
-    # "tugas-lama-php",
+    # Contoh jika ingin menyembunyikan repo tugas lama:
+    # "rpl_management-sistem-laundry",
 }
+
+# False = isi code cell .ipynb masuk ke bahasa kernelnya (mis. Python)
+# True  = isi code cell .ipynb tetap ditampilkan sebagai "Notebook" (tanpa output/base64)
+SPLIT_NOTEBOOK_AS_JUPYTER = False
+
+# Bahasa tertentu yang ingin disembunyikan dari chart (opsional)
+EXCLUDE_LANGS = set()
+
+MAX_NOTEBOOKS_PER_REPO = 25
+MAX_NOTEBOOK_BYTES = 20 * 1024 * 1024  # 20 MB
 
 FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -35,10 +47,27 @@ LANG_COLORS = {
     "Dockerfile": "#384D54",
     "Kotlin": "#A97BFF",
     "Dart": "#00B4AB",
+    "R": "#198CE7",
+    "Julia": "#A270BA",
+    "SQL": "#E38C00",
+    "Other": "#64748b",
 }
 
 LANG_ALIASES = {
     "Jupyter Notebook": "Notebook",
+}
+
+KERNEL_LANG_MAP = {
+    "python": "Python",
+    "python3": "Python",
+    "py": "Python",
+    "r": "R",
+    "julia": "Julia",
+    "scala": "Scala",
+    "javascript": "JavaScript",
+    "typescript": "TypeScript",
+    "go": "Go",
+    "sql": "SQL",
 }
 
 HEATMAP_COLORS = [
@@ -218,6 +247,168 @@ def fetch_repos():
     return repos
 
 
+def detect_notebook_language(nb: dict) -> str:
+    meta = nb.get("metadata") or {}
+    raw = (
+        (meta.get("kernelspec") or {}).get("language")
+        or (meta.get("language_info") or {}).get("name")
+        or "python"
+    )
+    key = str(raw).strip().lower()
+    if key in KERNEL_LANG_MAP:
+        return KERNEL_LANG_MAP[key]
+    if key.startswith("python"):
+        return "Python"
+    return str(raw).strip().title() or "Python"
+
+
+def extract_notebook_code_bytes(nb: dict) -> int:
+    total = 0
+    for cell in nb.get("cells") or []:
+        if not isinstance(cell, dict) or cell.get("cell_type") != "code":
+            continue
+        src = cell.get("source") or ""
+        if isinstance(src, list):
+            raw_text = "".join(str(x) for x in src)
+        else:
+            raw_text = str(src)
+        code_lines = []
+        for line in raw_text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("!", "%")):
+                continue
+            code_lines.append(line)
+        if code_lines:
+            total += len("\n".join(code_lines).encode("utf-8"))
+    return total
+
+
+def fetch_notebook_json(full_name: str, default_branch: str, path: str, blob_url: str, is_private: bool):
+    branch_q = urllib.parse.quote(default_branch, safe="")
+    path_q = urllib.parse.quote(path, safe="/")
+    raw_url = f"https://raw.githubusercontent.com/{full_name}/{branch_q}/{path_q}"
+    headers = {"User-Agent": f"{USERNAME}-profile-telemetry"}
+    if is_private and TOKEN:
+        headers["Authorization"] = f"Bearer {TOKEN}"
+    try:
+        req = urllib.request.Request(raw_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw_bytes = resp.read(MAX_NOTEBOOK_BYTES + 1)
+        if len(raw_bytes) > MAX_NOTEBOOK_BYTES:
+            return None
+        return json.loads(raw_bytes.decode("utf-8", errors="replace"))
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        pass
+
+    if blob_url and TOKEN:
+        try:
+            blob = gh_get(blob_url)
+            if blob.get("encoding") == "base64" and blob.get("content"):
+                decoded = base64.b64decode(blob["content"]).decode("utf-8", errors="replace")
+                return json.loads(decoded)
+        except (urllib.error.URLError, TimeoutError, ValueError):
+            pass
+    return None
+
+
+def fetch_language_stats(repos: list) -> dict:
+    lang_bytes = {}
+    notebooks_parsed = 0
+    repos_with_code = 0
+
+    for repo in repos:
+        lang_url = repo.get("languages_url")
+        if not lang_url:
+            continue
+        try:
+            data = gh_get(lang_url)
+        except (urllib.error.URLError, TimeoutError, ValueError):
+            continue
+
+        repo_langs = {}
+        has_notebook = "Jupyter Notebook" in data
+
+        for lang, size in data.items():
+            if lang == "Jupyter Notebook" or lang in EXCLUDE_LANGS:
+                continue
+            if size > 0:
+                repo_langs[lang] = repo_langs.get(lang, 0) + int(size)
+
+        if has_notebook:
+            full_name = repo.get("full_name") or f"{USERNAME}/{repo.get('name', '')}"
+            default_branch = repo.get("default_branch") or "main"
+            is_private = bool(repo.get("private", False))
+            tree_url = (
+                f"https://api.github.com/repos/{full_name}/git/trees/"
+                f"{urllib.parse.quote(default_branch, safe='')}?recursive=1"
+            )
+            try:
+                tree = gh_get(tree_url)
+                nb_items = [
+                    item
+                    for item in tree.get("tree", [])
+                    if item.get("type") == "blob"
+                    and item.get("path", "").lower().endswith(".ipynb")
+                    and ".ipynb_checkpoints/" not in item.get("path", "")
+                    and int(item.get("size", 0)) <= MAX_NOTEBOOK_BYTES
+                ][:MAX_NOTEBOOKS_PER_REPO]
+
+                for item in nb_items:
+                    nb = fetch_notebook_json(
+                        full_name,
+                        default_branch,
+                        item["path"],
+                        item.get("url", ""),
+                        is_private,
+                    )
+                    if not isinstance(nb, dict):
+                        continue
+                    code_bytes = extract_notebook_code_bytes(nb)
+                    if code_bytes > 0:
+                        target_lang = (
+                            "Jupyter Notebook"
+                            if SPLIT_NOTEBOOK_AS_JUPYTER
+                            else detect_notebook_language(nb)
+                        )
+                        if target_lang not in EXCLUDE_LANGS:
+                            repo_langs[target_lang] = repo_langs.get(target_lang, 0) + code_bytes
+                        notebooks_parsed += 1
+            except (urllib.error.URLError, TimeoutError, ValueError):
+                pass
+
+        if repo_langs:
+            repos_with_code += 1
+            for lang, size in repo_langs.items():
+                lang_bytes[lang] = lang_bytes.get(lang, 0) + size
+
+    total_bytes = sum(lang_bytes.values())
+    if not total_bytes:
+        return {
+            "rows": [],
+            "notebooks_parsed": notebooks_parsed,
+            "repos_with_code": repos_with_code,
+        }
+
+    sorted_langs = sorted(lang_bytes.items(), key=lambda x: x[1], reverse=True)
+    if len(sorted_langs) > 5:
+        top_items = sorted_langs[:4]
+        other_bytes = sum(size for _, size in sorted_langs[4:])
+        if other_bytes > 0:
+            top_items.append(("Other", other_bytes))
+    else:
+        top_items = sorted_langs
+
+    rows = [
+        {"name": name, "pct": (size / total_bytes) * 100.0}
+        for name, size in top_items
+    ]
+    return {
+        "rows": rows,
+        "notebooks_parsed": notebooks_parsed,
+        "repos_with_code": repos_with_code,
+    }
+
+
 def fetch_profile_stats() -> dict:
     now = datetime.now(timezone.utc)
     repos = fetch_repos()
@@ -267,18 +458,7 @@ def fetch_profile_stats() -> dict:
         kpi2_val = str(active_26w)
         kpi2_sub = f"best streak: {longest_streak}d" if longest_streak > 0 else "last 6 months"
 
-    recent_repos = []
-    for r in ranked_repos[:4]:
-        raw_lang = r.get("language") or "Code"
-        recent_repos.append(
-            {
-                "name": r.get("name") or "untitled",
-                "lang_raw": raw_lang,
-                "lang_display": LANG_ALIASES.get(raw_lang, raw_lang),
-                "description": r.get("description") or "",
-                "pushed_rel": format_relative_time(r.get("pushed_at") or "", now),
-            }
-        )
+    lang_data = fetch_language_stats(ranked_repos)
 
     return {
         "updated": now.strftime("%Y-%m-%d UTC"),
@@ -291,7 +471,7 @@ def fetch_profile_stats() -> dict:
         "kpi3_val": kpi3_val,
         "kpi3_sub": kpi3_sub,
         "weeks": weeks_26,
-        "recent_repos": recent_repos,
+        "lang_data": lang_data,
         "is_fallback": is_fallback,
     }
 
@@ -323,7 +503,6 @@ def render_heatmap(weeks: list) -> str:
         x = 46 + w_idx * 16
         ym = week[0]["date"][:7]
 
-        # Skip label di kolom paling awal kalau bulan langsung berganti minggu berikutnya
         skip_first_week = (
             w_idx == 0
             and len(weeks) > 1
@@ -352,47 +531,91 @@ def render_heatmap(weeks: list) -> str:
     return "\n  ".join(month_elements + cell_elements)
 
 
-def render_recent_repos(repos: list) -> str:
-    if not repos:
+def render_languages(lang_data: dict) -> str:
+    rows = lang_data["rows"]
+    nb_count = lang_data["notebooks_parsed"]
+    repo_count = lang_data["repos_with_code"]
+
+    if nb_count > 0:
+        footer_note = (
+            f"code only · {nb_count} .ipynb parsed"
+            if SPLIT_NOTEBOOK_AS_JUPYTER
+            else f"excl. .ipynb outputs · {nb_count} nb parsed"
+        )
+    else:
+        footer_note = "source bytes · non-fork"
+
+    repo_label = f"{repo_count} {'repo' if repo_count == 1 else 'repos'}"
+    footer_svg = (
+        f'<line x1="508" y1="281" x2="794" y2="281" stroke="#162228" stroke-width="1"/>'
+        f'<text x="508" y="295" fill="#64748b" font-family="{FONT}" font-size="8.5">'
+        f'{html.escape(footer_note)}</text>'
+        f'<text x="794" y="295" text-anchor="end" fill="#94a3b8" font-family="{FONT}" font-size="8.5">'
+        f'{html.escape(repo_label)}</text>'
+    )
+
+    if not rows:
         return (
-            f'<text x="651" y="236" text-anchor="middle" fill="#64748b" '
-            f'font-family="{FONT}" font-size="11">No recent project repos yet</text>'
+            f'<text x="651" y="232" text-anchor="middle" fill="#64748b" '
+            f'font-family="{FONT}" font-size="11">No language data yet</text>\n  '
+            f'{footer_svg}'
         )
 
-    items = []
-    for idx, repo in enumerate(repos):
-        y = 180 + idx * 32
-        dot_color = LANG_COLORS.get(repo["lang_raw"], "#4ade80")
-        name = truncate(repo["name"], 24)
-        sub_raw = (
-            f"{repo['lang_display']} · {repo['description']}"
-            if repo["description"]
-            else repo["lang_display"]
+    # Stacked proportion bar
+    bar_segments = []
+    cursor = 508.0
+    for idx, row in enumerate(rows):
+        color = LANG_COLORS.get(row["name"], "#4ade80")
+        if idx == len(rows) - 1:
+            seg_w = max(0.0, 794.0 - cursor)
+        else:
+            seg_w = max(0.0, (286.0 * row["pct"]) / 100.0)
+        bar_segments.append(
+            f'<rect x="{cursor:.2f}" y="163" width="{seg_w:.2f}" height="8" fill="{color}"/>'
         )
-        sub = truncate(sub_raw, 36)
+        cursor += seg_w
 
-        items.append(
-            f'<circle cx="512" cy="{y - 4}" r="3.5" fill="{dot_color}"/>'
-            f'<text x="522" y="{y}" fill="#e2e8f0" font-family="{FONT}" '
-            f'font-size="11" font-weight="600">{html.escape(name)}</text>'
-            f'<text x="794" y="{y}" text-anchor="end" fill="#64748b" '
-            f'font-family="{FONT}" font-size="10">{html.escape(repo["pushed_rel"])}</text>'
-            f'<text x="522" y="{y + 12}" fill="#64748b" font-family="{FONT}" '
-            f'font-size="9.5">{html.escape(sub)}</text>'
+    stacked_svg = (
+        '<rect x="508" y="163" width="286" height="8" rx="4" fill="#162228"/>'
+        '<g clip-path="url(#lang-bar-clip)">'
+        + "".join(bar_segments)
+        + "</g>"
+    )
+
+    # Vertical spacing adapted to row count (up to 5)
+    if len(rows) >= 5:
+        start_y, step = 191, 20
+    elif len(rows) == 4:
+        start_y, step = 196, 23
+    else:
+        start_y, step = 204, 25
+
+    row_elements = []
+    for idx, row in enumerate(rows):
+        y = start_y + idx * step
+        raw_name = row["name"]
+        display_name = truncate(LANG_ALIASES.get(raw_name, raw_name), 12)
+        color = LANG_COLORS.get(raw_name, "#4ade80")
+        pct = row["pct"]
+        pct_str = "<0.1%" if 0 < pct < 0.05 else f"{pct:.1f}%"
+        fill_w = max(3.0, min(132.0, (132.0 * pct) / 100.0))
+
+        row_elements.append(
+            f'<circle cx="512" cy="{y - 3.5}" r="3.5" fill="{color}"/>'
+            f'<text x="522" y="{y}" fill="#e2e8f0" font-family="{FONT}" font-size="10.5">'
+            f'{html.escape(display_name)}</text>'
+            f'<rect x="612" y="{y - 6.5}" width="132" height="6" rx="3" fill="#162228"/>'
+            f'<rect x="612" y="{y - 6.5}" width="{fill_w:.2f}" height="6" rx="3" fill="{color}"/>'
+            f'<text x="794" y="{y}" text-anchor="end" fill="#94a3b8" font-family="{FONT}" font-size="10">'
+            f'{html.escape(pct_str)}</text>'
         )
-        if idx < len(repos) - 1:
-            sep_y = y + 19
-            items.append(
-                f'<line x1="508" y1="{sep_y}" x2="794" y2="{sep_y}" '
-                f'stroke="#162228" stroke-width="1"/>'
-            )
 
-    return "\n  ".join(items)
+    return "\n  ".join([stacked_svg] + row_elements + [footer_svg])
 
 
 def render_svg(stats: dict) -> str:
     heatmap_svg = render_heatmap(stats["weeks"])
-    repos_svg = render_recent_repos(stats["recent_repos"])
+    languages_svg = render_languages(stats["lang_data"])
     legend_rects = "\n  ".join(
         f'<rect x="{368 + i * 12}" y="144" width="9" height="9" rx="2" fill="{c}"/>'
         for i, c in enumerate(HEATMAP_COLORS)
@@ -404,6 +627,12 @@ def render_svg(stats: dict) -> str:
     )
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="840" height="326" viewBox="0 0 840 326" role="img" aria-label="Activity Telemetry for {html.escape(USERNAME)}">
+  <defs>
+    <clipPath id="lang-bar-clip">
+      <rect x="508" y="163" width="286" height="8" rx="4"/>
+    </clipPath>
+  </defs>
+
   <rect x="1" y="1" width="838" height="324" rx="12" fill="#0b1114" stroke="#1d332d" stroke-width="1"/>
 
   <!-- Header -->
@@ -440,12 +669,11 @@ def render_svg(stats: dict) -> str:
   <text x="458" y="152" text-anchor="end" fill="#64748b" font-family="{FONT}" font-size="9">More</text>
   {heatmap_svg}
 
-  <!-- Recent Repositories Card -->
+  <!-- Top Languages Card -->
   <rect x="490" y="134" width="322" height="170" rx="8" fill="#0f181c" stroke="#1a2f2a" stroke-width="1"/>
-  <text x="508" y="153" fill="#64748b" font-family="{FONT}" font-size="9.5" letter-spacing="1.1">RECENT REPOSITORIES</text>
-  <text x="794" y="153" text-anchor="end" fill="#4ade80" font-family="{FONT}" font-size="9">non-fork</text>
-  <line x1="508" y1="165" x2="794" y2="165" stroke="#162228" stroke-width="1"/>
-  {repos_svg}
+  <text x="508" y="153" fill="#64748b" font-family="{FONT}" font-size="9.5" letter-spacing="1.1">TOP LANGUAGES</text>
+  <text x="794" y="153" text-anchor="end" fill="#4ade80" font-family="{FONT}" font-size="9">code only</text>
+  {languages_svg}
 </svg>
 """
 
