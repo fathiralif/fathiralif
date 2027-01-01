@@ -19,7 +19,7 @@ SHOW_STACKED_BAR = True
 
 # Repo teman / kolaborasi yang ikut dihitung ke TOP LANGUAGES (format: "owner/repo")
 EXTRA_REPOS = [
-    "Gorlock3/Deteksi-tahun-produksi-meteran-pln",
+   
 ]
 
 # True = otomatis tarik repo luar tempat kamu pernah commit / PR (via GraphQL)
@@ -900,7 +900,6 @@ def render_svg(stats: dict) -> str:
   <!-- Top Languages Card -->
   <rect x="490" y="134" width="322" height="170" rx="8" fill="#0f181c" stroke="#1a2f2a" stroke-width="1"/>
   <text x="508" y="153" fill="#64748b" font-family="{FONT}" font-size="9.5" letter-spacing="1.1">TOP LANGUAGES</text>
-  <text x="794" y="153" text-anchor="end" fill="#64748b" font-family="{FONT}" font-size="9">{html.escape(repo_label)}</text>
   {languages_svg}
 </svg>
 """
