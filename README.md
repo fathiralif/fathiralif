@@ -35,5 +35,5 @@ Informatics Engineering student at **Universitas Sriwijaya** focused on applied 
 `Python 3.13` · `OpenCV` · `PyTorch` · `EasyOCR` · `PaddleOCR` · `NumPy` · `Pillow` · `openpyxl` · `Git` · `Linux (WSL 2)` · `Google Colab` · `Streamlit Community Cloud`
 
 <p align="center">
-  <img src="./assets/telemetry2.svg" alt="GitHub Telemetry" width="100%" />
+  <img src="./assets/telemetry.svg" alt="GitHub Telemetry" width="100%" />
 </p>
