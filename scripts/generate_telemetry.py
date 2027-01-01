@@ -24,7 +24,7 @@ EXTRA_REPOS = [
 
 # True = otomatis tarik repo luar tempat kamu pernah commit / PR (via GraphQL)
 AUTO_INCLUDE_CONTRIBUTED = True
-MAX_CONTRIBUTED_REPOS = 20
+MAX_CONTRIBUTED_REPOS = 100
 
 # True = aktivitas push di EXTRA_REPOS ikut dihitung di KPI LAST PROJECT PUSH
 INCLUDE_EXTRA_IN_LAST_PUSH = False
